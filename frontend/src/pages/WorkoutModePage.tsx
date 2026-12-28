@@ -141,6 +141,10 @@ export default function WorkoutModePage() {
     stripFrom && stripFrom.exercise_id === doneStrip?.exerciseId && isExerciseDone(stripFrom) ? stripFrom : undefined
   if (doneStrip && !stripEntry) setDoneStrip(null)
 
+  // The banner from a refused Finish goes as soon as what it names is no longer the first thing in the way
+  // (fixed, or the list was replaced by a template); the next Finish checks again
+  if (guardError && finishBlocker()?.message !== guardError) setGuardError(null)
+
   // Once the draft question is settled: stamp the start time and make a reload
   // of this URL resume the draft instead of asking again.
   useEffect(() => {
@@ -361,12 +365,14 @@ export default function WorkoutModePage() {
     }
   }
 
-  function openFinish() {
+  /** The first thing that keeps the workout from being finished, and the exercise it is on; null when nothing does. */
+  function finishBlocker(): { message: string; exerciseIndex: number } | null {
     const missing = exercises.findIndex((e) => !e.exercise_id)
     if (missing !== -1) {
-      setGuardError(`Exercise ${missing + 1} has no exercise chosen. Pick one before finishing.`)
-      s.updateWorkout({ currentExerciseIndex: missing })
-      return
+      return {
+        message: `Exercise ${missing + 1} has no exercise chosen. Pick one before finishing.`,
+        exerciseIndex: missing,
+      }
     }
     // Saved with no sets, it would wipe the exercise's "Last time" and, from a
     // template, offer to update the template to an exercise without sets
@@ -374,18 +380,19 @@ export default function WorkoutModePage() {
     if (empty !== -1) {
       // Before the library loads, the position names it, as the set check below does
       const name = names.get(exercises[empty].exercise_id) ?? `Exercise ${empty + 1}`
-      setGuardError(`${name} has no sets. Add a set or remove it before finishing.`)
-      s.updateWorkout({ currentExerciseIndex: empty })
-      return
+      return { message: `${name} has no sets. Add a set or remove it before finishing.`, exerciseIndex: empty }
     }
     // An invalid RPE or time would be dropped (saved empty) rather than refused by the API
-    const badSet = findInvalidSet(exercises, (id) => names.get(id))
-    if (badSet) {
-      setGuardError(badSet.message)
-      s.updateWorkout({ currentExerciseIndex: badSet.exerciseIndex })
+    return findInvalidSet(exercises, (id) => names.get(id))
+  }
+
+  function openFinish() {
+    const blocker = finishBlocker()
+    if (blocker) {
+      setGuardError(blocker.message)
+      s.updateWorkout({ currentExerciseIndex: blocker.exerciseIndex })
       return
     }
-    setGuardError(null)
     // Refresh the elapsed time on every open, unless the user typed a duration
     const { startedAt, autoDurationSeconds } = s.workout
     const duration = s.values.duration_seconds

@@ -4,6 +4,14 @@ All notable changes to Trainlytics are documented here.
 
 ---
 
+## 2026-12-28 — Workout mode: no stale Finish banner
+
+### Fixed
+
+- **The banner from a refused Finish goes once its problem does.** "Exercise 1 has no exercise chosen…" used to stay up after a template was picked or the exercise was chosen, until the next Finish
+
+---
+
 ## 2026-10-28 — SQL executor only in local dev
 
 ### Security

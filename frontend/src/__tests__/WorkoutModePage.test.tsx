@@ -474,6 +474,21 @@ describe('Workout mode: logging', () => {
     await user.click(screen.getByRole('button', { name: 'Finish' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Exercise 1 has no exercise chosen')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // Something else changing leaves it up
+    await user.type(screen.getByLabelText('Reps for set 1'), '5')
+    expect(screen.getByRole('alert')).toHaveTextContent('Exercise 1 has no exercise chosen')
+  })
+
+  it('choosing the missing exercise clears the refused Finish banner', async () => {
+    const user = userEvent.setup()
+    renderAt('/workout')
+    await waitFor(() => expect(exerciseHeading()).toHaveTextContent('No exercise chosen'))
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Choose an exercise' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Add exercise' })).getByRole('button', { name: 'Pull-up' }))
+    await waitFor(() => expect(exerciseHeading()).toHaveTextContent('Pull-up'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
@@ -850,6 +865,25 @@ describe('Workout mode: empty exercises, removal and the dock', () => {
     expectPosition(1, 2)
     expect(screen.getByRole('heading', { name: 'No sets left' })).toBeInTheDocument()
     expect(mockPost).not.toHaveBeenCalled()
+
+    // Moving to another exercise fixes nothing; adding a set does
+    await user.click(screen.getByRole('button', { name: 'Next exercise: Bench' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Squat has no sets')
+    await user.click(screen.getByRole('button', { name: 'Previous exercise: Squat' }))
+    await user.click(screen.getByRole('button', { name: 'Add a set' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('undoing the set deletion that made Finish refuse clears its banner', async () => {
+    const user = userEvent.setup()
+    renderAt('/workout?templateId=4')
+    await waitFor(() => expect(exerciseHeading()).toHaveTextContent('Squat'))
+    await user.click(screen.getByRole('button', { name: 'Delete set 1' }))
+    await user.click(screen.getByRole('button', { name: 'Delete set 1' }))
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Squat has no sets')
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('a restored draft on an empty exercise moves no focus', async () => {
@@ -1198,6 +1232,12 @@ describe('Workout mode: per-set RPE', () => {
     expect(exerciseHeading()).toHaveTextContent('Bench')
     expect(screen.queryByRole('dialog', { name: 'Finish workout' })).not.toBeInTheDocument()
     expect(mockPost).not.toHaveBeenCalled()
+
+    // Correcting the value clears the banner
+    await user.click(screen.getByRole('button', { name: /^Set 2 of 2/ }))
+    await user.click(screen.getByRole('button', { name: 'RPE 8 for set 2' }))
+    await user.click(screen.getByRole('button', { name: /^Save/ }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
@@ -1548,6 +1588,35 @@ describe('Workout mode: starting from a template', () => {
     expectPosition(1, 2)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(entryButton()).not.toBeInTheDocument()
+  })
+
+  it('picking a template clears the banner of a Finish refused before it', async () => {
+    const user = userEvent.setup()
+    renderAt('/workout?type=strength')
+    await screen.findByRole('button', { name: 'Start from template' })
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Exercise 1 has no exercise chosen')
+
+    const dialog = await openSheet(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Full body' }))
+    await waitFor(() => expect(exerciseHeading()).toHaveTextContent('Squat'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('a template that fails to load leaves the refused Finish banner up', async () => {
+    const user = userEvent.setup()
+    const base = mockGet.getMockImplementation()!
+    mockGet.mockImplementation(async (path: string) => {
+      if (path === '/templates/strength/3') throw new Error('offline')
+      return base(path)
+    })
+    renderAt('/workout?type=strength')
+    await screen.findByRole('button', { name: 'Start from template' })
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    const dialog = await openSheet(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Leg day' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue without template' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Exercise 1 has no exercise chosen')
   })
 
   it('the pick is stored in the draft; Close and reopening with resume=1 shows the template, not the picker', async () => {
